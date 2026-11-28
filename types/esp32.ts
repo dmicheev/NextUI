@@ -18,6 +18,14 @@ export interface MotorSpeeds {
   motorD: number;
 }
 
+// Частичная команда: отсутствующие поля НЕ трогают мотор (он продолжает крутиться)
+export interface PartialMotorSpeeds {
+  motorA?: number;
+  motorB?: number;
+  motorC?: number;
+  motorD?: number;
+}
+
 export interface CameraAngle {
   pan_angle: number;
   tilt_angle: number;
@@ -32,6 +40,12 @@ export interface SystemStatus {
   status: string;
   ip: string;
   servos_count: number;
+  // Диагностика (появилась в прошивке с автопереподключением WiFi; в старой прошивке полей нет)
+  wifi_connected?: boolean;
+  rssi?: number;
+  uptime_ms?: number;
+  free_heap?: number;
+  reset_reason?: string;
 }
 
 // Ответ ESP32 содержит разные наборы полей в зависимости от эндпоинта
@@ -52,7 +66,7 @@ export interface CalibrateServoRequest {
   max: number;
 }
 
-export interface SetMotorRequest extends MotorSpeeds {}
+export interface SetMotorRequest extends PartialMotorSpeeds {}
 
 export interface SetCameraAngleRequest extends CameraAngle {}
 

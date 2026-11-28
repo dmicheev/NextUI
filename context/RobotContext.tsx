@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
-import type { MotorSpeeds, ServoAngles, JoystickMode } from '@/types';
+import type { MotorSpeeds, PartialMotorSpeeds, ServoAngles, JoystickMode } from '@/types';
 
 interface RobotState {
   motors: MotorSpeeds;
@@ -13,6 +13,7 @@ interface RobotState {
 
 interface RobotContextType extends RobotState {
   setMotors: (motors: MotorSpeeds) => void;
+  updateMotors: (partial: PartialMotorSpeeds) => void;
   setServo: (id: number, angle: number) => void;
   setServos: (servos: ServoAngles) => void;
   setJoystickMode: (mode: JoystickMode) => void;
@@ -34,6 +35,11 @@ export function RobotProvider({ children }: { children: ReactNode }) {
 
   const setMotors = useCallback((motors: MotorSpeeds) => {
     setState(prev => ({ ...prev, motors }));
+  }, []);
+
+  // Частичное обновление: неуказанные моторы сохраняют своё значение
+  const updateMotors = useCallback((partial: PartialMotorSpeeds) => {
+    setState(prev => ({ ...prev, motors: { ...prev.motors, ...partial } }));
   }, []);
 
   const setServo = useCallback((id: number, angle: number) => {
@@ -70,6 +76,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       setMotors,
+      updateMotors,
       setServo,
       setServos,
       setJoystickMode,
@@ -77,7 +84,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
       setSystemIP,
       stopAllMotors,
     }),
-    [state, setMotors, setServo, setServos, setJoystickMode, setOnline, setSystemIP, stopAllMotors],
+    [state, setMotors, updateMotors, setServo, setServos, setJoystickMode, setOnline, setSystemIP, stopAllMotors],
   );
 
   return <RobotContext.Provider value={value}>{children}</RobotContext.Provider>;

@@ -4,7 +4,6 @@
 import { getMotors, setMotors } from '@/lib/esp32-client';
 import { proxyESP32, badRequest } from '@/lib/api-proxy';
 import { MOTOR_SPEED_MIN, MOTOR_SPEED_MAX } from '@/lib/constants';
-import { toFullMotorSpeeds } from '@/types';
 import type { SetMotorRequest } from '@/types';
 
 export async function GET() {
@@ -14,19 +13,21 @@ export async function GET() {
 export async function POST(request: Request) {
   const body: SetMotorRequest = await request.json();
 
-  // Отсутствующие поля трактуем как 0 и валидируем весь набор до отправки
-  const motors = toFullMotorSpeeds({
-    motorA: body.motorA,
-    motorB: body.motorB,
-    motorC: body.motorC,
-    motorD: body.motorD,
-  });
+  // Частичная команда: валидируем ТОЛЬКО указанные поля и отправляем как есть.
+  // Отсутствующие поля ESP32 трактует как "не трогать" - мотор продолжает крутиться.
+  const fields = ['motorA', 'motorB', 'motorC', 'motorD'] as const;
+  const requested = fields.filter((f) => body[f] !== undefined);
 
-  for (const [key, value] of Object.entries(motors)) {
-    if (value < MOTOR_SPEED_MIN || value > MOTOR_SPEED_MAX) {
-      return badRequest(`Invalid ${key} speed (must be ${MOTOR_SPEED_MIN} to ${MOTOR_SPEED_MAX})`);
+  if (requested.length === 0) {
+    return badRequest('No motor speeds provided (motorA..motorD)');
+  }
+
+  for (const field of requested) {
+    const value = body[field];
+    if (typeof value !== 'number' || value < MOTOR_SPEED_MIN || value > MOTOR_SPEED_MAX) {
+      return badRequest(`Invalid ${field} speed (must be ${MOTOR_SPEED_MIN} to ${MOTOR_SPEED_MAX})`);
     }
   }
 
-  return proxyESP32(() => setMotors(motors), 'Failed to set motors');
+  return proxyESP32(() => setMotors(body), 'Failed to set motors');
 }
