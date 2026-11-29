@@ -46,6 +46,37 @@ export interface SystemStatus {
   uptime_ms?: number;
   free_heap?: number;
   reset_reason?: string;
+  // Диагностика лидара Delta-2A (в прошивках до v2.1 полей нет)
+  lidar_ready?: boolean;
+  lidar_rps?: number;
+  lidar_bytes?: number;
+  lidar_revolutions?: number;
+}
+
+// ===== Лидар Delta-2A =====
+
+// Точка облака: [угол в градусах, дистанция в мм]
+export type LidarPoint = [number, number];
+
+// Ответ GET /api/lidar - последний завершённый оборот лидара
+export interface LidarScan {
+  ready: boolean;
+  // Снимок на момент завершения оборота (при ready=false отсутствуют)
+  rps?: number;              // скорость вращения, об/с (норма 4-10)
+  min_mm?: number;
+  max_mm?: number;
+  points?: number;           // точек в обороте
+  returned?: number;         // точек в ответе (после даунсемплинга)
+  age_ms?: number;           // возраст оборота, мс
+  revolutions?: number;
+  bytes_uart?: number;       // 0 = линия электрически мертва
+  frames_ok?: number;
+  checksum_errors?: number;
+  length_errors?: number;
+  unknown_cmds?: number;
+  rx_pin?: number;
+  baud?: number;
+  pts?: LidarPoint[];
 }
 
 // Ответ ESP32 содержит разные наборы полей в зависимости от эндпоинта

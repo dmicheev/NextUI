@@ -6,9 +6,10 @@ import { useRobot } from '@/context/RobotContext';
 import type { ServoAngles } from '@/types';
 
 // Поллинг статуса должен быть лёгким: короткий таймаут и без ретраев,
-// чтобы офлайн-опросы не накладывались друг на друга
+// чтобы офлайн-опросы не накладывались друг на друга.
+// 5с (не 3с): под нагрузкой ESP32 WebServer может задерживать ответ до пары секунд
 const STATUS_POLL_INTERVAL_MS = 5000;
-const STATUS_POLL_TIMEOUT_MS = 3000;
+const STATUS_POLL_TIMEOUT_MS = 5000;
 
 export function useESP32() {
   const { setMotors, setServos, setOnline, setSystemIP } = useRobot();

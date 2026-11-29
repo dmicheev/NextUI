@@ -13,3 +13,12 @@ export const PWM_MAX_VALUE = 4095;
 
 // Идентификаторы моторов ровера
 export const MOTOR_IDS: MotorId[] = ['A', 'B', 'C', 'D'];
+
+// Лидар Delta-2A (должно совпадать с зажатием в прошивке esp32_S3/src/api.cpp)
+export const LIDAR_POINT_LIMIT_MIN = 16;
+export const LIDAR_POINT_LIMIT_MAX = 800;
+export const LIDAR_POINT_LIMIT_DEFAULT = 720;
+export const LIDAR_MAX_RANGE_MM = 9000; // шкала страницы; дальность Delta-2A - 0,15-8 м
+// 500мс, а не чаще: каждый запрос = новое TCP-соединение (WebServer ESP32 закрывает
+// соединения), при большей частоте исчерпывается пул PCB и запросы stalled-ятся
+export const LIDAR_POLL_INTERVAL_MS = 500;

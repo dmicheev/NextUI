@@ -16,8 +16,10 @@ import type {
   SetMotorRequest,
   SetCameraAngleRequest,
   SetCameraPWMRequest,
+  LidarScan,
 } from '@/types';
 import { fetchWithTimeout } from './fetch-with-timeout';
+import { LIDAR_POINT_LIMIT_DEFAULT, LIDAR_POINT_LIMIT_MAX, LIDAR_POINT_LIMIT_MIN } from './constants';
 
 export { fetchWithTimeout };
 
@@ -147,4 +149,18 @@ export async function sendJoystick(request: JoystickRequest): Promise<JoystickRe
  */
 export async function emergencyStop(): Promise<APIResponse> {
   return commandNoBody<APIResponse>('/api/emergency');
+}
+
+// ===== Лидар Delta-2A =====
+
+/**
+ * Последний завершённый оборот лидара (обороты приходят ~5-10/с, чаще опрашивать нет смысла).
+ * @param limit предел точек в ответе (даунсемплинг на ESP32). Без ретраев:
+ * устаревший оборот не нужен - следующий придёт через 100-200 мс.
+ */
+export async function fetchLidarScan(
+  limit: number = LIDAR_POINT_LIMIT_DEFAULT,
+): Promise<LidarScan> {
+  const clamped = Math.min(Math.max(Math.round(limit), LIDAR_POINT_LIMIT_MIN), LIDAR_POINT_LIMIT_MAX);
+  return esp32Fetch<LidarScan>(`/api/lidar?limit=${clamped}`, undefined, { timeoutMs: READ_TIMEOUT_MS });
 }

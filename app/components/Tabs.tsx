@@ -1,11 +1,12 @@
 'use client';
 
-export type TabName = 'parameters' | 'joystick' | 'camera' | 'test';
+export type TabName = 'parameters' | 'joystick' | 'camera' | 'lidar' | 'test';
 
 const TABS: Array<{ name: TabName; label: string }> = [
   { name: 'parameters', label: '🎛️ Параметры' },
   { name: 'joystick', label: '🕹️ Джойстик' },
   { name: 'camera', label: '📷 Камера' },
+  { name: 'lidar', label: '📡 Лидар' },
   { name: 'test', label: '🧪 Тест ИИ' },
 ];
 

@@ -12,12 +12,14 @@ import { Tabs, type TabName } from './components/Tabs';
 import { ParametersTab } from './components/tabs/ParametersTab';
 import { JoystickTab } from './components/tabs/JoystickTab';
 import { CameraTab } from './components/tabs/CameraTab';
+import { LidarTab } from './components/tabs/LidarTab';
 import { TestTab } from './components/tabs/TestTab';
 
 const TAB_VIEWS: Record<TabName, ComponentType> = {
   parameters: ParametersTab,
   joystick: JoystickTab,
   camera: CameraTab,
+  lidar: LidarTab,
   test: TestTab,
 };
 
