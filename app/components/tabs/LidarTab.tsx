@@ -1,8 +1,10 @@
 'use client';
 
 // Вкладка лидара Delta-2A: полярная визуализация облака точек + диагностика.
-// Опрашивает GET /api/lidar (последний завершённый оборот, ~5-10 об/с у лидара),
-// точки рисуются на canvas со шлейфом затухания - предыдущие обороты плавно гаснут.
+// Основной канал - WebSocket ws://<esp>:81 (push каждого завершённого оборота,
+// ~5-10 об/с у лидара, браузер подключается напрямую, как к камере). Пока WS не
+// открыт/недоступен - HTTP-фоллбэк на GET /api/lidar раз в 500 мс.
+// Точки рисуются на canvas со шлейфом затухания - предыдущие обороты плавно гаснут.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchLidarScan } from '@/lib/esp32-client';
@@ -10,11 +12,18 @@ import {
   LIDAR_MAX_RANGE_MM,
   LIDAR_POINT_LIMIT_DEFAULT,
   LIDAR_POLL_INTERVAL_MS,
+  LIDAR_WS_URL,
 } from '@/lib/constants';
 import type { LidarPoint, LidarScan } from '@/types';
 
 const RANGE_OPTIONS_M = [3, 6, 9];
 const LIMIT_OPTIONS = [180, 360, LIDAR_POINT_LIMIT_DEFAULT];
+
+// Повторная попытка WebSocket после разрыва (фоллбэк-поллинг работает и без WS)
+const WS_RETRY_INTERVAL_MS = 5000;
+// Диагностический HTTP-пробу при живом WS: WS молчит, когда лидар молчит, а
+// ответ /api/lidar несёт ready/bytes_uart для предупреждения «лидар молчит»
+const WS_PROBE_INTERVAL_MS = 3000;
 
 // Шлейф: каждый кадр перерисовываем историю оборотов с затуханием по возрасту.
 // (Не "заливка затуханием": при опросе раз в 500мс старый скан угасал бы до нуля
@@ -46,6 +55,7 @@ export function LidarTab() {
   const [scan, setScan] = useState<LidarScan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
+  const [source, setSource] = useState<'ws' | 'http'>('http');
   const [limit, setLimit] = useState(LIDAR_POINT_LIMIT_DEFAULT);
   const [rangeM, setRangeM] = useState(9);
   const [mirror, setMirror] = useState(false);
@@ -154,12 +164,16 @@ export function LidarTab() {
     if (paused) pausedAtRef.current = performance.now(); // шлейф замирает на паузе
   }, [paused]);
 
-  // Новый оборот -> в историю (один и тот же оборот может прийти повторно - дедуп по счётчику)
+  // Новый оборот -> в историю. WS-push и HTTP-пробу могут пересечься, HTTP-кадр
+  // бывает устаревшим (пришёл после свежего WS-push), а после ребута ESP32
+  // счётчик revolutions обнуляется - учитываем все три случая.
   useEffect(() => {
     if (!scan?.pts) return;
     const rev = scan.revolutions ?? -1;
-    if (rev === lastRevRef.current) return;
-    lastRevRef.current = rev;
+    if (rev === -1) return;
+    if (rev === lastRevRef.current) return;                              // дубликат
+    if (rev < lastRevRef.current && lastRevRef.current - rev <= 10) return; // устаревший кадр
+    lastRevRef.current = rev;                                            // (в т.ч. ребут: скачок назад)
     historyRef.current.push({ pts: scan.pts, at: performance.now() });
     if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
   }, [scan]);
@@ -224,34 +238,106 @@ export function LidarTab() {
     return () => cancelAnimationFrame(rafId);
   }, [drawScanPoints]);
 
-  // Опрос лидара (без ретраев: устаревший оборот не нужен, придёт следующий).
-  // Пауза и скрытая вкладка - опрос останавливается.
+  // Поток данных: WebSocket (push оборотов, формат JSON тот же, что /api/lidar)
+  // с HTTP-фоллбэком. Частый поллинг работает, пока WS не открыт; когда открыт -
+  // поллинг замедляется до диагностического проба раз в 3с (WS не пушит ничего,
+  // если лидар молчит, а HTTP-ответ несёт ready/bytes_uart для предупреждения).
+  // При разрыве WS возвращаемся к частому поллингу и раз в 5с пробуем WS снова.
+  // Пауза и скрытая вкладка - канал глушится.
   useEffect(() => {
     if (paused) return;
-    let cancelled = false;
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let httpTimer: ReturnType<typeof setInterval> | null = null;
+    let wsRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let busy = false;
+
+    const stopHttp = () => {
+      if (httpTimer) {
+        clearInterval(httpTimer);
+        httpTimer = null;
+      }
+    };
 
     const tick = async () => {
       if (busy || document.hidden) return;
       busy = true;
       try {
         const data = await fetchLidarScan(limit);
-        if (!cancelled) {
+        if (!closed) {
           setScan(data);
           setError(null);
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!closed) setError(err instanceof Error ? err.message : String(err));
       } finally {
         busy = false;
       }
     };
 
-    tick();
-    const intervalId = setInterval(tick, LIDAR_POLL_INTERVAL_MS);
+    const startHttp = (intervalMs: number) => {
+      if (closed) return;
+      stopHttp();
+      httpTimer = setInterval(tick, intervalMs);
+    };
+
+    const connectWs = () => {
+      if (closed || ws) return;
+      const socket = new WebSocket(LIDAR_WS_URL);
+      ws = socket;
+
+      socket.onopen = () => {
+        if (closed || ws !== socket) {
+          socket.close();
+          return;
+        }
+        setSource('ws');
+        setError(null);
+        startHttp(WS_PROBE_INTERVAL_MS); // редкий проб-диагностика вместо частого поллинга
+        socket.send(JSON.stringify({ limit })); // плотность точек на сервере
+      };
+
+      socket.onmessage = (ev) => {
+        // Скрытая вкладка: кадры приходят, но не разбираются (мимо React)
+        if (closed || document.hidden) return;
+        try {
+          const data = JSON.parse(ev.data as string) as LidarScan;
+          setScan(data);
+        } catch {
+          // мусорный кадр - пропускаем, следующий придёт через ~130 мс
+        }
+      };
+
+      // onerror всегда сопровождается onclose, обрабатываем закрытие в одном месте
+      const onDown = () => {
+        if (closed || ws !== socket) return;
+        ws = null;
+        setSource('http');
+        void tick();
+        startHttp(LIDAR_POLL_INTERVAL_MS);
+        wsRetryTimer = setTimeout(connectWs, WS_RETRY_INTERVAL_MS);
+      };
+      socket.onclose = onDown;
+      socket.onerror = onDown;
+    };
+
+    setSource('http');
+    void tick(); // сразу частым HTTP-поллингом, WS перехватит канал после рукопожатия
+    startHttp(LIDAR_POLL_INTERVAL_MS);
+    connectWs();
+
     return () => {
-      cancelled = true;
-      clearInterval(intervalId);
+      closed = true;
+      stopHttp();
+      if (wsRetryTimer) clearTimeout(wsRetryTimer);
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.close();
+        ws = null;
+      }
     };
   }, [paused, limit]);
 
@@ -369,6 +455,7 @@ export function LidarTab() {
             <div className="grid grid-cols-2 gap-3">
               <Stat label="Скорость вращения" value={scan?.rps != null ? `${scan.rps.toFixed(2)} об/с` : '—'} />
               <Stat label="Точек/оборот" value={scan?.points ?? '—'} />
+              <Stat label="Канал" value={source === 'ws' ? '⚡ WebSocket' : 'HTTP-поллинг'} />
               <Stat label="Мин. дистанция" value={scan?.min_mm != null ? `${(scan.min_mm / 1000).toFixed(2)} м` : '—'} />
               <Stat label="Макс. дистанция" value={scan?.max_mm != null ? `${(scan.max_mm / 1000).toFixed(2)} м` : '—'} />
               <Stat label="Возраст данных" value={scan?.age_ms != null ? `${scan.age_ms} мс` : '—'} />

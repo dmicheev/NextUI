@@ -19,6 +19,11 @@ export const LIDAR_POINT_LIMIT_MIN = 16;
 export const LIDAR_POINT_LIMIT_MAX = 800;
 export const LIDAR_POINT_LIMIT_DEFAULT = 720;
 export const LIDAR_MAX_RANGE_MM = 9000; // шкала страницы; дальность Delta-2A - 0,15-8 м
+// WebSocket-стрим оборотов лидара: браузер подключается напрямую к ESP32, минуя
+// Next-прокси (прецедент - MJPEG-камера). Основной канал радара: push оборотов
+// с частотой вращения лидара (~5-10 Гц) вместо HTTP-поллинга.
+export const LIDAR_WS_URL = process.env.NEXT_PUBLIC_LIDAR_WS_URL || 'ws://192.168.1.108:81';
+// HTTP-поллинг /api/lidar - фоллбэк, пока WebSocket не подключён/недоступен.
 // 500мс, а не чаще: каждый запрос = новое TCP-соединение (WebServer ESP32 закрывает
 // соединения), при большей частоте исчерпывается пул PCB и запросы stalled-ятся
 export const LIDAR_POLL_INTERVAL_MS = 500;
